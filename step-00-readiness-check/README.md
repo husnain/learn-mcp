@@ -105,8 +105,11 @@ export async function checkStock(
 ```
 
 1. What does `checkStock({ sku: "A-1", quantity: 2.5 }, url)` return, and why?
+Ans: it return ok with boolean and a message 
 2. Why is there an `await` before `fetch`?
+Ans: so fetch returns a Promise and await pauses execution until that promise resolves which gives the actual Response Object
 3. What does it return if the stock service answers 404?
+Ans: it return { ok: false, message: "Stock service answered 404" }
 
 <details>
 <summary>Check your answers</summary>
@@ -134,7 +137,7 @@ Chapters 13 and 14 teach TypeScript and Python side by side. Follow the TypeScri
 
 **You're ready if you can** name the parts of an HTTP request and response (method, URL, headers, status code, body), read a JSON body, and explain what an `Authorization: Bearer` header is for.
 
-**Test.** Run `curl -i https://api.github.com/repos/panaversity/learn-mcp` in a terminal (or ask Claude to run it). On Windows, type `curl.exe` instead of `curl`, because in Windows PowerShell `curl` runs a different command. Point out the status code, the `content-type` header, and the value of `"default_branch"` in the JSON body. Then say what status code you would expect if the repo didn't exist.
+**Test.** Run `l` in a terminal (or ask Claude to run it). On Windows, type `curl.exe` instead of `curl`, because in Windows PowerShell `curl` runs a different command. Point out the status code, the `content-type` header, and the value of `"default_branch"` in the JSON body. Then say what status code you would expect if the repo didn't exist.
 
 <details>
 <summary>Check your answers</summary>
