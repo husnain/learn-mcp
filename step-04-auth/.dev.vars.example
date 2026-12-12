@@ -1,0 +1,8 @@
+# Copy this file to .dev.vars and fill in your values for local development.
+# NEVER commit .dev.vars — it is in .gitignore.
+
+# Generate with: openssl rand -base64 32
+BETTER_AUTH_SECRET=
+
+# The Worker's public URL (e.g. http://localhost:8787 for local dev)
+BETTER_AUTH_URL=
