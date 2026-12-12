@@ -1,0 +1,14 @@
+# Copy this file to .dev.vars and fill in your values for local development.
+# NEVER commit .dev.vars — it is in .gitignore.
+
+# Generate with: openssl rand -base64 32
+BETTER_AUTH_SECRET=
+
+# The Worker's public URL (e.g. http://localhost:8787 for local dev)
+BETTER_AUTH_URL=
+
+# Neon pooled connection string for your step-05 dev branch.
+# Use the pooled endpoint (hostname contains "-pooler") so the many
+# Worker isolates do not exhaust Neon's direct-connection limit.
+# Step 6 replaces this with a Hyperdrive binding.
+DATABASE_URL=
