@@ -25,8 +25,11 @@ https://learn-mcp-step-07.husnainahmed.workers.dev/mcp
 
 <!-- Fill in these three lines in your own words before submitting. -->
 
-**What I learned:**
+**What I learned:** 
+How multi tenants works, how we connect from D1 and go into either shared DB which is step 1, if we can write then we can do separate schema which is step 2 or separate DB which is step 3 
 
 **What was hard and how I got past it:**
+at first i could not understand, it was just a theoratical thing but then i learned and saw how both tenants system and postgres db (neondb) connected with each other with the help of a simple token system
 
 **What I will learn next on my own:**
+i will learn more about how we can do deeper into this concept and how an SSO will actually work here. right now it is not complete. but that is my todo
