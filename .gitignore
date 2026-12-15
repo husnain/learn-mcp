@@ -20,4 +20,5 @@ coverage/
 .DS_Store
 
 # Hyperdrive request with a database password (docs/cloudflare-cli-with-your-agent.md)
-hyperdrive.json
+# hyperdrive*.json covers both hyperdrive.json (shared) and hyperdrive-ent1.json, etc.
+hyperdrive*.json

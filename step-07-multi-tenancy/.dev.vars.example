@@ -1,0 +1,31 @@
+# Copy this file to .dev.vars and fill in your values for local development.
+# NEVER commit .dev.vars — it is in .gitignore.
+
+# Generate with: openssl rand -base64 32
+BETTER_AUTH_SECRET=
+
+# The Worker's public URL (e.g. http://localhost:8787 for local dev)
+BETTER_AUTH_URL=
+
+# OWNER role Neon connection string for your step-07 dev branch.
+# This is used by the migration runner (test setup) and by the seed script.
+# Use the DIRECT endpoint (no -pooler suffix) — the owner role needs a full
+# connection so it can run DDL and CREATE ROLE in migration 006.
+DATABASE_URL=
+
+# CONNECTOR role Neon connection string for your step-07 dev branch.
+# Used by the Worker via the Hyperdrive binding (dev.connectionString in
+# cloudflare.config.ts) and by the tool test helpers in stateless.test.ts.
+# Use the DIRECT endpoint (no -pooler suffix) — Hyperdrive manages pooling.
+# Format: postgres://stockroom_connector:<password>@<direct-host>/neondb
+HYPERDRIVE_LOCAL_URL=
+
+# --- Enterprise tier (optional) ---
+# OWNER role connection string for the enterprise tenant's dedicated Neon branch.
+# Used by the migration runner (npm run db:migrate:all) only.
+DATABASE_URL_ENT1=
+
+# CONNECTOR role connection string for the enterprise tenant's dedicated database.
+# Used by the Worker via HYPERDRIVE_ENT1 and by test helpers when present.
+# Format: postgres://stockroom_connector:<password>@<direct-host>/neondb
+HYPERDRIVE_ENT1_LOCAL_URL=
