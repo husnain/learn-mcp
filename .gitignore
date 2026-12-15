@@ -22,3 +22,8 @@ coverage/
 # Hyperdrive request with a database password (docs/cloudflare-cli-with-your-agent.md)
 # hyperdrive*.json covers both hyperdrive.json (shared) and hyperdrive-ent1.json, etc.
 hyperdrive*.json
+hyperdrive.json
+
+# Python caches from the bootcamp skills
+__pycache__/
+*.pyc
