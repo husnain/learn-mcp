@@ -1,0 +1,4 @@
+{
+  "brightline": "<org-id-for-brightline — from: cf d1 execute learn-mcp-step-09-auth --command \"SELECT id FROM organization WHERE name='Brightline'\" --local>",
+  "cedar-ridge": "<org-id-for-cedar-ridge — from: cf d1 execute learn-mcp-step-09-auth --command \"SELECT id FROM organization WHERE name='Cedar Ridge'\" --local>"
+}

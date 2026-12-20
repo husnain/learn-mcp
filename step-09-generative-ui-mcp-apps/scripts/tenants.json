@@ -1,0 +1,4 @@
+{
+  "shared": "DATABASE_URL",
+  "ent1": "DATABASE_URL_ENT1"
+}
