@@ -424,13 +424,48 @@ export default {
       }, { resource: `${authEnv.BETTER_AUTH_URL}/mcp` })(request);
     }
 
+    if (url.pathname === "/sign-out") {
+      const done = url.searchParams.has("done");
+      return new Response(
+        `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>Sign out — Stockroom</title>
+<style>body{font-family:system-ui;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;background:#f5f5f5}
+.box{background:#fff;border-radius:10px;padding:2rem 2.5rem;text-align:center;box-shadow:0 2px 12px rgba(0,0,0,.1);width:320px}
+h2{margin:0 0 .75rem}p{color:#555;margin:0 0 1.25rem}
+button,a.btn{display:inline-block;padding:.6rem 1.5rem;background:#000;color:#fff;border:none;border-radius:6px;font-size:.95rem;cursor:pointer;text-decoration:none}
+button:hover,a.btn:hover{background:#333}
+a.secondary{color:#555;font-size:.85rem;display:block;margin-top:.75rem}</style></head>
+<body><div class="box">
+${done
+  ? `<h2>Signed out</h2>
+     <p>You have been signed out of Stockroom.</p>
+     <a class="btn" href="/sign-in">Sign in again</a>`
+  : `<h2>Sign out?</h2>
+     <p>This will end your Stockroom session.</p>
+     <form id="f">
+       <button type="submit">Sign out</button>
+     </form>
+     <a class="secondary" href="/">Cancel</a>
+     <script>
+     document.getElementById("f").addEventListener("submit", async e => {
+       e.preventDefault();
+       await fetch("/api/auth/sign-out", { method: "POST", credentials: "include" });
+       location.href = "/sign-out?done=1";
+     });
+     </script>`}
+</div></body></html>`,
+        { headers: { "Content-Type": "text/html; charset=utf-8" } },
+      );
+    }
+
     if (url.pathname === "/") {
       return new Response(
         `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>Stockroom</title>
 <style>body{font-family:system-ui;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;background:#f5f5f5}
 .box{background:#fff;border-radius:10px;padding:2rem 2.5rem;text-align:center;box-shadow:0 2px 12px rgba(0,0,0,.1)}
-h2{margin:0 0 .5rem}p{color:#555;margin:0}</style></head>
-<body><div class="box"><h2>&#10003; Signed in</h2><p>You can close this tab and return to Claude.</p></div></body></html>`,
+h2{margin:0 0 .5rem}p{color:#555;margin:0 0 1rem}
+a{color:#555;font-size:.85rem}</style></head>
+<body><div class="box"><h2>&#10003; Signed in</h2><p>You can close this tab and return to Claude.</p>
+<a href="/sign-out">Sign out</a></div></body></html>`,
         { headers: { "Content-Type": "text/html; charset=utf-8" } },
       );
     }
