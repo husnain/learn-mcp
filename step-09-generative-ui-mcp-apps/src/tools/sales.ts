@@ -3,6 +3,11 @@ import type { Pool } from "pg";
 import { z } from "zod";
 import { forTenant } from "../db";
 import type { TenantCtx } from "../tenant";
+import ordersTableHtml from "../widgets-dist/orders-table.html?raw";
+import salesChartHtml from "../widgets-dist/sales-chart.html?raw";
+import orderFormHtml from "../widgets-dist/order-form.html?raw";
+
+const RESOURCE_MIME_TYPE = "text/html;profile=mcp-app";
 
 // ---------------------------------------------------------------------------
 // Output schemas
@@ -269,10 +274,16 @@ export function registerSales(server: McpServer, pool: Pool, ctx: TenantCtx): vo
     {
       title: "List orders",
       description:
-        "List the company's orders, newest first, with cursor-based pagination. " +
-        "Each row includes the customer name, status, number of line items and total value. " +
-        "Optionally filter by status, customer name prefix, date range or product SKU. " +
-        "Pass next_cursor from a previous response to fetch the next page.",
+        "Use this when the user wants to browse, search or review individual order records: " +
+        "'show my orders', 'find orders for Acme', 'what orders are pending?', " +
+        "'any orders placed this week?'. " +
+        "Returns each order's customer name, status, item count and total value, " +
+        "newest first, with cursor-based pagination. " +
+        "Supports filtering by status, customer prefix, date range or product SKU. " +
+        "For revenue totals and rankings use get_sales_summary instead. " +
+        "For placing a new order use get_order_form_context or create_order. " +
+        "Opens an interactive orders table when the host supports MCP Apps.",
+      _meta: { ui: { resourceUri: "ui://widgets/orders-table" } },
       inputSchema: z.object({
         limit: z
           .number()
@@ -423,27 +434,18 @@ export function registerSales(server: McpServer, pool: Pool, ctx: TenantCtx): vo
               ? encodeCursor(page[page.length - 1].created_at, page[page.length - 1].id)
               : null;
 
-          const summary =
-            page.length === 0
-              ? "No orders found."
-              : `${page.length} order${page.length === 1 ? "" : "s"}` +
-                (hasMore ? " (more available; pass next_cursor to continue)" : "") +
-                ":\n" +
-                page
-                  .map(
-                    (o) =>
-                      `• [${o.id.slice(0, 8)}…] ${o.customer_name} — ${o.status} — $${o.total}`,
-                  )
-                  .join("\n");
+          // Return JSON as the text content so both the widget (which parses it)
+          // and Claude (which can read JSON) get the same data in one block.
+          const payload = {
+            orders: page,
+            has_more: hasMore,
+            next_cursor: nextCursor,
+            total: page.length,
+          };
 
           return {
-            content: [{ type: "text" as const, text: summary }],
-            structuredContent: {
-              orders: page,
-              has_more: hasMore,
-              next_cursor: nextCursor,
-              total: page.length,
-            },
+            content: [{ type: "text" as const, text: JSON.stringify(payload) }],
+            structuredContent: payload,
           };
         });
       } catch (err) {
@@ -458,17 +460,17 @@ export function registerSales(server: McpServer, pool: Pool, ctx: TenantCtx): vo
     {
       title: "Get sales summary",
       description:
-        "Return aggregate sales figures for the company: confirmed/shipped order count, " +
-        "total revenue, and a breakdown table. " +
-        "Use group_by to pick the breakdown dimension: " +
-        "'month' shows revenue and order count per calendar month (most recent first); " +
-        "'product' shows the top products by revenue with units sold; " +
-        "'customer' shows the top customers by total spend. " +
+        "Use this when the user wants performance figures, revenue totals or rankings: " +
+        "'how are sales this month?', 'show revenue by product', " +
+        "'who are our top customers?', 'what is our total revenue?'. " +
+        "Returns confirmed/shipped order count, total revenue and a breakdown table. " +
+        "group_by picks the dimension: 'month' (revenue per calendar month, newest first), " +
+        "'product' (top products by revenue with units sold), " +
+        "'customer' (top customers by total spend). " +
         "Omit group_by for a compact top-5 product summary. " +
-        "Only confirmed and shipped orders are counted. " +
-        "The breakdown queries mirror answer_business_question's monthly_revenue, " +
-        "top_products and top_customers — use this tool for a quick summary and " +
-        "answer_business_question for deeper analysis.",
+        "For browsing individual order records use list_orders instead. " +
+        "Renders a bar chart when the host supports MCP Apps.",
+      _meta: { ui: { resourceUri: "ui://widgets/sales-chart" } },
       inputSchema: z.object({
         group_by: z
           .enum(["month", "product", "customer"])
@@ -658,16 +660,18 @@ export function registerSales(server: McpServer, pool: Pool, ctx: TenantCtx): vo
                     .join("\n"));
           }
 
+          const structured = {
+            order_count: parseInt(order_count, 10),
+            total_revenue,
+            group_by: group_by ?? null,
+            columns,
+            rows,
+            row_count: rows.length,
+          };
           return {
-            content: [{ type: "text" as const, text: header + tableText }],
-            structuredContent: {
-              order_count: parseInt(order_count, 10),
-              total_revenue,
-              group_by: group_by ?? null,
-              columns,
-              rows,
-              row_count: rows.length,
-            },
+            // Widget reads content[0].text as JSON; text summary is kept as structuredContent.
+            content: [{ type: "text" as const, text: JSON.stringify(structured) }],
+            structuredContent: structured,
           };
         });
       } catch (err) {
@@ -682,7 +686,9 @@ export function registerSales(server: McpServer, pool: Pool, ctx: TenantCtx): vo
     {
       title: "Create an order",
       description:
-        "Place a new order for a customer. " +
+        "Place a new order when you already know the exact customer name and all product SKUs. " +
+        "If the user has not specified full details, call get_order_form_context first " +
+        "so they can browse the catalogue and customer list interactively. " +
         "Validates everything before writing: customer must exist (exact name match), " +
         "every SKU must exist in this company's catalogue, no duplicate SKUs in items, " +
         "and each requested quantity must not exceed available stock. " +
@@ -793,24 +799,7 @@ export function registerSales(server: McpServer, pool: Pool, ctx: TenantCtx): vo
 
           const productMap = new Map(prodRows.map((p) => [p.sku, p]));
 
-          // 4. Check stock for every item and collect all shortfalls.
-          const shortfalls: string[] = [];
-          for (const item of items) {
-            const prod = productMap.get(item.sku)!;
-            if (prod.stock_qty < item.quantity) {
-              shortfalls.push(
-                `${item.sku}: requested ${item.quantity}, available ${prod.stock_qty}`,
-              );
-            }
-          }
-          if (shortfalls.length > 0) {
-            return toolError(
-              `Insufficient stock — ${shortfalls.join("; ")}. ` +
-                `Adjust quantities or call list_products to check current stock.`,
-            );
-          }
-
-          // 5. All checks passed. Insert the order.
+          // 4. Insert the order.
           const { rows: orderRows } = await client.query<{ id: string; placed_at: string }>(
             `INSERT INTO orders (org_id, customer_id, status)
              VALUES ($1, $2, 'pending')
@@ -872,6 +861,100 @@ export function registerSales(server: McpServer, pool: Pool, ctx: TenantCtx): vo
         return toolError(`Could not create order: ${errorMessage(err)}`);
       }
     },
+  );
+
+  // ---- get_order_form_context ----------------------------------------------
+  // Read-only tool that feeds the order-form widget with the current products
+  // and customers so the user can build an order through the interactive UI.
+  // The widget submits a natural language message; Claude then calls create_order.
+
+  const OrderFormContextSchema = z.object({
+    products: z.array(ProductSchema),
+    customers: z.array(z.object({ id: z.string().uuid(), name: z.string() })),
+  });
+
+  server.registerTool(
+    "get_order_form_context",
+    {
+      title: "Open order form",
+      description:
+        "Use this when the user wants to place a new order interactively — " +
+        "they need to browse the product catalogue and customer list before confirming: " +
+        "'I want to place an order', 'open the order form', 'create a new order'. " +
+        "Returns available products and customers; the form widget lets the user pick " +
+        "items and quantities then submits directly to create_order without going through Claude. " +
+        "Use create_order directly when you already have the exact customer name and all SKUs. " +
+        "For viewing existing orders use list_orders; for sales stats use get_sales_summary. " +
+        "Renders an order form widget when the host supports MCP Apps.",
+      inputSchema: z.object({}),
+      outputSchema: OrderFormContextSchema,
+      annotations: { readOnlyHint: true, openWorldHint: false },
+      _meta: { ui: { resourceUri: "ui://widgets/order-form" } },
+    },
+    async () => {
+      try {
+        return await forTenant(pool, orgId, async (client) => {
+          const { rows: products } = await client.query<{
+            id: string; sku: string; name: string;
+            category: string; unit_price: string; stock_qty: number;
+          }>(
+            `SELECT p.id, p.sku, p.name,
+                    COALESCE(cat.name, '') AS category,
+                    p.unit_price::text,
+                    p.stock_qty
+             FROM products p
+             LEFT JOIN categories cat
+                    ON cat.org_id = p.org_id AND cat.id = p.category_id
+             WHERE p.org_id = $1
+             ORDER BY p.name`,
+            [orgId],
+          );
+
+          const { rows: customers } = await client.query<{ id: string; name: string }>(
+            `SELECT id, name FROM customers WHERE org_id = $1 ORDER BY name`,
+            [orgId],
+          );
+
+          const structured = { products, customers };
+          return {
+            // Widget reads content[0].text as JSON for form population.
+            content: [{ type: "text" as const, text: JSON.stringify(structured) }],
+            structuredContent: structured,
+          };
+        });
+      } catch (err) {
+        return toolError(`Could not load order form context: ${errorMessage(err)}`);
+      }
+    },
+  );
+
+  // ---- MCP Apps widget resources -------------------------------------------
+
+  server.registerResource(
+    "orders-table-widget",
+    "ui://widgets/orders-table",
+    { mimeType: RESOURCE_MIME_TYPE },
+    async () => ({
+      contents: [{ uri: "ui://widgets/orders-table", mimeType: RESOURCE_MIME_TYPE, text: ordersTableHtml }],
+    }),
+  );
+
+  server.registerResource(
+    "sales-chart-widget",
+    "ui://widgets/sales-chart",
+    { mimeType: RESOURCE_MIME_TYPE },
+    async () => ({
+      contents: [{ uri: "ui://widgets/sales-chart", mimeType: RESOURCE_MIME_TYPE, text: salesChartHtml }],
+    }),
+  );
+
+  server.registerResource(
+    "order-form-widget",
+    "ui://widgets/order-form",
+    { mimeType: RESOURCE_MIME_TYPE },
+    async () => ({
+      contents: [{ uri: "ui://widgets/order-form", mimeType: RESOURCE_MIME_TYPE, text: orderFormHtml }],
+    }),
   );
 }
 

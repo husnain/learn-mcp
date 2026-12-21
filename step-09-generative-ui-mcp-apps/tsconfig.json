@@ -11,5 +11,6 @@
     "skipLibCheck": true,
     "types": ["node"]
   },
-  "include": ["src/**/*.ts", ".cloudflare/types", "cloudflare.config.ts"]
+  "include": ["src/**/*.ts", ".cloudflare/types", "cloudflare.config.ts"],
+  "exclude": ["src/widgets/**"]
 }
