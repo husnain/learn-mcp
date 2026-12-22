@@ -1,0 +1,139 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0 }
+
+  /* Light theme tokens */
+  :root {
+    --bg:        #fff;
+    --fg:        #111;
+    --muted:     #6b7280;
+    --bar-color: #4f46e5;
+    --bar-track: #f3f4f6;
+    color-scheme: light;
+  }
+
+  /* Dark theme tokens — toggled by adding .dark to <html> */
+  :root.dark, :root[data-theme="dark"] {
+    --bg:        #1a1a1a;
+    --fg:        #e5e5e5;
+    --muted:     #888;
+    --bar-color: #818cf8;
+    --bar-track: #2a2a2a;
+    color-scheme: dark;
+  }
+
+  html, body { background: var(--bg); color: var(--fg); min-height: 100vh;
+               font: 14px system-ui, sans-serif }
+  #root { padding: 10px 12px }
+
+  /* Stat row */
+  .stats      { display: flex; gap: 24px; flex-wrap: wrap; margin-bottom: 10px }
+  .stat-label { font-size: 11px; color: var(--muted); text-transform: uppercase;
+                letter-spacing: 0.05em; margin-bottom: 2px }
+  .stat-value { font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums }
+
+  /* Bar chart */
+  .chart     { margin-top: 4px }
+  .bar-row   { display: flex; align-items: center; gap: 8px; margin-bottom: 6px }
+  .bar-label { width: 110px; flex-shrink: 0; font-size: 11px; color: var(--muted);
+               text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+  .bar-track { flex: 1; background: var(--bar-track); border-radius: 3px; height: 20px }
+  .bar-fill  { height: 100%; background: var(--bar-color); border-radius: 3px;
+               min-width: 2px; transition: width 0.4s ease }
+  .bar-value { width: 72px; flex-shrink: 0; font-size: 11px; color: var(--fg);
+               text-align: right; font-variant-numeric: tabular-nums }
+
+  /* Utility */
+  .dim-label { font-size: 12px; color: var(--muted); margin-bottom: 8px }
+  .muted     { color: var(--muted); font-size: 12px; padding: 24px 0 }
+</style>
+</head>
+<body>
+<div id="root"><p style="padding:24px;color:var(--muted)">Waiting for sales data…</p></div>
+<script type="module">
+/*__EXT_APPS_BUNDLE__*/
+
+const { App } = globalThis.ExtApps;
+const root = document.getElementById("root");
+
+// ── Helpers ──────────────────────────────────────────────────────────────────
+
+function esc(s) {
+  return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
+function rowLabel(row, groupBy) {
+  if (groupBy === "month") return String(row.month ?? "");
+  return String(row.name ?? row.sku ?? "");
+}
+
+function rowValue(row, groupBy) {
+  const v = groupBy === "customer" ? row.total_spend : row.revenue;
+  return parseFloat(String(v ?? "0")) || 0;
+}
+
+function render(d) {
+  const sliced = (d.rows ?? []).slice(0, 12);
+  const vals   = sliced.map(r => rowValue(r, d.group_by));
+  const maxVal = Math.max(...vals, 1);
+
+  const dimLabel =
+    d.group_by === "month"    ? "By month" :
+    d.group_by === "customer" ? "By customer" :
+    d.group_by === "product"  ? "By product" : "";
+
+  root.innerHTML =
+    '<div class="stats">' +
+      '<div><div class="stat-label">Total revenue</div>' +
+        `<div class="stat-value">$${esc(d.total_revenue)}</div></div>` +
+      '<div><div class="stat-label">Orders</div>' +
+        `<div class="stat-value">${d.order_count}</div></div>` +
+    '</div>' +
+    (dimLabel ? `<div class="dim-label">${esc(dimLabel)}</div>` : "") +
+    (sliced.length === 0
+      ? '<p class="muted">No data yet.</p>'
+      : '<div class="chart">' +
+          sliced.map((row, i) => {
+            const pct = ((vals[i] / maxVal) * 100).toFixed(1);
+            const lbl = esc(rowLabel(row, d.group_by));
+            return (
+              '<div class="bar-row">' +
+              `<div class="bar-label" title="${lbl}">${lbl}</div>` +
+              `<div class="bar-track"><div class="bar-fill" style="width:${pct}%"></div></div>` +
+              `<div class="bar-value">$${vals[i].toFixed(2)}</div>` +
+              '</div>'
+            );
+          }).join("") +
+        '</div>');
+}
+
+// ── Main ─────────────────────────────────────────────────────────────────────
+
+(async () => {
+  const app = new App({ name: "SalesChart", version: "1.0" }, {});
+
+  // Handlers BEFORE connect() — avoids missing one-shot notifications.
+  app.ontoolresult = ({ content, structuredContent }) => {
+    let d;
+    try { d = structuredContent ?? JSON.parse(content[0]?.text ?? "null"); }
+    catch { return; }
+    if (d?.total_revenue !== undefined) render(d);
+  };
+
+  app.onhostcontextchanged = (ctx) => {
+    document.documentElement.classList.toggle("dark", ctx.theme?.colorScheme === "dark");
+  };
+
+  await app.connect();
+  document.documentElement.classList.toggle(
+    "dark",
+    app.getHostContext()?.theme?.colorScheme === "dark",
+  );
+})();
+</script>
+</body>
+</html>
