@@ -42,7 +42,7 @@ export default defineConfig({
         //     --origin-host ep-noisy-block-bdcfe30s.c-8.us-east-2.aws.neon.tech \
         //     --origin-port 5432 --origin-database neondb \
         //     --origin-user stockroom_connector \
-        //     --origin-scheme postgresql --caching-disabled
+        //     --origin-scheme postgres --caching-disabled
         //   (enter your stockroom_connector password when prompted, or use --origin-password)
         id: "44b1dcd63a364da99933af0144afb9a2",
         dev: { connectionString: devVars.HYPERDRIVE_LOCAL_URL ?? "" },

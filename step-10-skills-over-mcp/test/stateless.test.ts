@@ -1652,3 +1652,172 @@ describe("unlink_sso_provider", () => {
     expect(result.content[0].text).toContain("No SSO provider");
   });
 });
+
+// ---------------------------------------------------------------------------
+// update_company_playbook: role enforcement (no DB required)
+// ---------------------------------------------------------------------------
+
+describe("update_company_playbook role guard", () => {
+  it("member role gets an error response", async () => {
+    const call   = makeMcpHandler("playbook-member", testOrg("pb-role"), "member");
+    const result = await toolResult(call, 520, "update_company_playbook", {
+      sales_targets: "Target: $1M ARR",
+    });
+    expect(result.isError).toBe(true);
+    expect(result.content[0].text).toContain("admin");
+  });
+
+  it("admin role with no fields returns a validation error", async () => {
+    const call   = makeMcpHandler("playbook-admin", testOrg("pb-noop"), "admin");
+    const result = await toolResult(call, 521, "update_company_playbook", {});
+    // No fields provided — the tool should reject with a clear message.
+    expect(result.isError).toBe(true);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Skills isolation: company A's playbook is not visible to company B
+// (require HYPERDRIVE_LOCAL_URL in .dev.vars)
+// ---------------------------------------------------------------------------
+
+/** Calls any MCP method and returns the parsed JSON-RPC message. */
+async function mcpCall(
+  call: (body: object) => Promise<Response>,
+  id: number,
+  method: string,
+  params: Record<string, unknown> = {},
+): Promise<{ id: number; result?: unknown; error?: unknown }> {
+  const res = await call({ jsonrpc: "2.0", id, method, params });
+  expect(res.status).toBe(200);
+  return readJsonRpc(res) as Promise<{ id: number; result?: unknown; error?: unknown }>;
+}
+
+describe.skipIf(!DB_URL)("skills isolation: company-playbook", () => {
+  const orgA = testOrg("skill-a");
+  const orgB = testOrg("skill-b");
+  let pool: Pool;
+  // The company-playbook URI is the same for every company; content and digest differ.
+  const PLAYBOOK_URI = "skill://company-playbook/SKILL.md";
+
+  beforeAll(async () => {
+    if (!DB_URL) return;
+    const url = connectorUrl();
+    if (!url) return;
+    pool = new Pool({ connectionString: url });
+
+    // Seed a playbook for orgA only. orgB has no row → its skill list is shared-only.
+    await forTenant(pool, orgA, async (c) => {
+      await c.query(
+        `INSERT INTO company_playbook (org_id, sales_targets, product_terms, sign_off_steps, updated_at)
+         VALUES ($1, $2, $3, $4, NOW())`,
+        [
+          orgA,
+          "OrgA target: $500k ARR",
+          "OrgA terms: 60-day net",
+          "OrgA sign-off: Director approval",
+        ],
+      );
+    });
+  });
+
+  afterAll(async () => {
+    if (!pool) return;
+    await forTenant(pool, orgA, async (c) => {
+      await c.query("DELETE FROM company_playbook WHERE org_id = $1", [orgA]);
+    });
+    await pool.end();
+  });
+
+  it("skills/list as orgA includes company-playbook; as orgB it does not", async () => {
+    const callA = makeMcpHandler("skill-user-a", orgA, "admin");
+    const msgA  = await mcpCall(callA, 500, "skills/list");
+    const listA = (msgA.result as { skills: Array<{ uri: string }> }).skills;
+    expect(listA.some((s) => s.uri === PLAYBOOK_URI)).toBe(true);
+    // The shared skill is present for both.
+    expect(listA.some((s) => s.uri.includes("monthly-sales-review"))).toBe(true);
+
+    const callB = makeMcpHandler("skill-user-b", orgB, "admin");
+    const msgB  = await mcpCall(callB, 501, "skills/list");
+    const listB = (msgB.result as { skills: Array<{ uri: string }> }).skills;
+    // orgB has no playbook row — only the shared skill appears.
+    expect(listB.some((s) => s.uri === PLAYBOOK_URI)).toBe(false);
+    expect(listB.some((s) => s.uri.includes("monthly-sales-review"))).toBe(true);
+  });
+
+  it("skills/get for company-playbook URI as orgB returns no skill", async () => {
+    const callB = makeMcpHandler("skill-user-b2", orgB, "admin");
+    const msg   = await mcpCall(callB, 502, "skills/get", { uri: PLAYBOOK_URI });
+    // orgB has no playbook row; the source returns undefined.
+    // The extension returns either an error or a null/missing skill field.
+    const hasSkill = msg.result != null &&
+      typeof msg.result === "object" &&
+      "skill" in (msg.result as object) &&
+      (msg.result as { skill: unknown }).skill != null;
+    expect(hasSkill || msg.error != null).toBe(true);
+    if (hasSkill) {
+      // If the extension chose to return a result, the skill must be null.
+      expect((msg.result as { skill: unknown }).skill).toBeNull();
+    }
+  });
+
+  it("resources/read for company-playbook URI as orgB returns an error", async () => {
+    const callB = makeMcpHandler("skill-user-b3", orgB, "admin");
+    const msg   = await mcpCall(callB, 503, "resources/read", { uri: PLAYBOOK_URI });
+    // The extension delegates to SkillSource.read() → returns undefined for orgB
+    // → the server returns a resource-not-found error.
+    expect(msg.error).toBeDefined();
+  });
+
+  it("orgA's playbook content is not visible in resources/read as orgB", async () => {
+    const callB = makeMcpHandler("skill-user-b4", orgB, "admin");
+    const msg   = await mcpCall(callB, 504, "resources/read", { uri: PLAYBOOK_URI });
+    // Whether error or empty, the response must not contain orgA's sentinel text.
+    const body = JSON.stringify(msg);
+    expect(body).not.toContain("OrgA target");
+    expect(body).not.toContain("OrgA terms");
+    expect(body).not.toContain("OrgA sign-off");
+  });
+
+  it("admin can write a playbook and read it back via update_company_playbook + skills/list", async () => {
+    const callA = makeMcpHandler("skill-admin-a", orgA, "admin");
+
+    // Update a field.
+    const upd = await toolResult(callA, 505, "update_company_playbook", {
+      sales_targets: "Updated OrgA target: $750k ARR",
+    });
+    expect(upd.isError).toBeFalsy();
+
+    // skills/list should still include the playbook URI for orgA.
+    const msg  = await mcpCall(callA, 506, "skills/list");
+    const list = (msg.result as { skills: Array<{ uri: string }> }).skills;
+    expect(list.some((s) => s.uri === PLAYBOOK_URI)).toBe(true);
+  });
+
+  it("digest changes after update_company_playbook (client will re-approve)", async () => {
+    // The company-playbook entry carries a SHA-256 digest in its resources manifest.
+    // After an update, the content changes → skillEntry() computes a new digest →
+    // the client sees a changed digest and must ask the user to re-approve the skill.
+    const callA = makeMcpHandler("skill-admin-digest", orgA, "admin");
+
+    // Capture the digest before update.
+    const before = await mcpCall(callA, 507, "skills/list");
+    const listBefore = (before.result as { skills: Array<{ uri: string; resources: unknown }> }).skills;
+    const entryBefore = listBefore.find((s) => s.uri === PLAYBOOK_URI);
+    expect(entryBefore).toBeDefined();
+    const digestBefore = JSON.stringify(entryBefore?.resources);
+
+    // Update the playbook.
+    await toolResult(callA, 508, "update_company_playbook", {
+      product_terms: "New terms after digest test",
+    });
+
+    // Capture the digest after update.
+    const after = await mcpCall(callA, 509, "skills/list");
+    const listAfter = (after.result as { skills: Array<{ uri: string; resources: unknown }> }).skills;
+    const entryAfter = listAfter.find((s) => s.uri === PLAYBOOK_URI);
+    expect(entryAfter).toBeDefined();
+    const digestAfter = JSON.stringify(entryAfter?.resources);
+
+    expect(digestBefore).not.toBe(digestAfter);
+  });
+});

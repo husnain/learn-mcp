@@ -47,7 +47,16 @@ export function createPool(connectionString: string): Pool {
   const pool = new Pool({
     connectionString,
     max: MAX_CONNECTIONS,
-    idleTimeoutMillis: 10_000,
+    // idleTimeoutMillis: 1 means connections are released from the pool almost
+    // immediately after each transaction, minimising the window in which a stale
+    // connection (closed by Neon/Hyperdrive between requests) can trigger an
+    // unhandled socket rejection that would crash the isolate with a 502.
+    // With Hyperdrive the proxy is co-located with the Worker, so re-connecting
+    // is cheap.
+    idleTimeoutMillis: 1,
+    // Fail fast instead of hanging: if Hyperdrive is unreachable the tool call
+    // returns a toolError rather than timing out and causing a 502.
+    connectionTimeoutMillis: 10_000,
     // Do not set ssl here. Neon connection strings carry sslmode=require,
     // which pg honours automatically. Setting ssl:true breaks local
     // Postgres connections that do not have SSL configured.
@@ -75,6 +84,22 @@ export function createPool(connectionString: string): Pool {
   return pool;
 }
 
+// Returns true for errors caused by a stale or broken TCP connection so that
+// forTenant can destroy the client and retry with a fresh one.
+function isConnectionError(err: unknown): boolean {
+  if (!(err instanceof Error)) return false;
+  const msg = err.message.toLowerCase();
+  return (
+    msg.includes("socket") ||
+    msg.includes("closed") ||
+    msg.includes("connection terminated") ||
+    msg.includes("connection reset") ||
+    msg.includes("econnreset") ||
+    msg.includes("epipe") ||
+    msg.includes("connection timeout")
+  );
+}
+
 // Opens a transaction, sets app.tenant_id for this transaction only,
 // runs fn(client), then commits. Rolls back and rethrows on any error.
 //
@@ -82,22 +107,42 @@ export function createPool(connectionString: string): Pool {
 // makes the GUC transaction-local: it is cleared automatically when the
 // transaction ends. A pooled connection therefore can never carry one
 // company's context into the next request.
+//
+// On connection errors (stale socket, Hyperdrive restart) the client is
+// destroyed (not returned to the pool) and the call is retried once so that
+// transient connectivity issues don't surface as 502s to the user.
 export async function forTenant<T>(
   pool: Pool,
   orgId: string,
   fn: (client: PoolClient) => Promise<T>,
 ): Promise<T> {
-  const client = await pool.connect();
+  const attempt = async (): Promise<T> => {
+    const client = await pool.connect();
+    let destroy = false;
+    try {
+      await client.query("BEGIN");
+      await client.query("SELECT set_config('app.tenant_id', $1, true)", [orgId]);
+      const result = await fn(client);
+      await client.query("COMMIT");
+      return result;
+    } catch (err) {
+      destroy = isConnectionError(err);
+      await client.query("ROLLBACK").catch(() => {});
+      throw err;
+    } finally {
+      // destroy: true removes the connection from the pool entirely instead of
+      // returning it, so the next caller gets a guaranteed-fresh connection.
+      client.release(destroy);
+    }
+  };
+
   try {
-    await client.query("BEGIN");
-    await client.query("SELECT set_config('app.tenant_id', $1, true)", [orgId]);
-    const result = await fn(client);
-    await client.query("COMMIT");
-    return result;
+    return await attempt();
   } catch (err) {
-    await client.query("ROLLBACK").catch(() => {});
+    if (isConnectionError(err)) {
+      // Stale connection — retry once with a fresh one.
+      return attempt();
+    }
     throw err;
-  } finally {
-    client.release();
   }
 }

@@ -125,8 +125,7 @@ export function registerSales(server: McpServer, pool: Pool, ctx: TenantCtx): vo
       description:
         "List all products in the company catalogue. " +
         "Returns each product's SKU, name, category, unit price and current stock. " +
-        "Optionally filter by category name. Call this first to discover SKUs before " +
-        "fetching a specific product.",
+        "Optionally filter by category name.",
       inputSchema: z.object({
         category: z
           .string()
@@ -203,8 +202,7 @@ export function registerSales(server: McpServer, pool: Pool, ctx: TenantCtx): vo
     {
       title: "Get a product",
       description:
-        "Fetch a single product's full details by its SKU. " +
-        "Use list_products first to discover available SKUs.",
+        "Fetch a single product's full details by its SKU.",
       inputSchema: z.object({
         sku: z
           .string()
@@ -280,8 +278,6 @@ export function registerSales(server: McpServer, pool: Pool, ctx: TenantCtx): vo
         "Returns each order's customer name, status, item count and total value, " +
         "newest first, with cursor-based pagination. " +
         "Supports filtering by status, customer prefix, date range or product SKU. " +
-        "For revenue totals and rankings use get_sales_summary instead. " +
-        "For placing a new order use get_order_form_context or create_order. " +
         "Opens an interactive orders table when the host supports MCP Apps.",
       _meta: { ui: { resourceUri: "ui://widgets/orders-table" } },
       inputSchema: z.object({
@@ -468,7 +464,6 @@ export function registerSales(server: McpServer, pool: Pool, ctx: TenantCtx): vo
         "'product' (top products by revenue with units sold), " +
         "'customer' (top customers by total spend). " +
         "Omit group_by for a compact top-5 product summary. " +
-        "For browsing individual order records use list_orders instead. " +
         "Renders a bar chart when the host supports MCP Apps.",
       _meta: { ui: { resourceUri: "ui://widgets/sales-chart" } },
       inputSchema: z.object({
@@ -686,17 +681,14 @@ export function registerSales(server: McpServer, pool: Pool, ctx: TenantCtx): vo
     {
       title: "Create an order",
       description:
-        "Place a new order when you already know the exact customer name and all product SKUs. " +
-        "If the user has not specified full details, call get_order_form_context first " +
-        "so they can browse the catalogue and customer list interactively. " +
+        "Place a new order. " +
         "Validates everything before writing: customer must exist (exact name match), " +
         "every SKU must exist in this company's catalogue, no duplicate SKUs in items, " +
         "and each requested quantity must not exceed available stock. " +
         "Returns a single recoverable error listing ALL problems found — " +
         "fix them and call again. Nothing is written until all checks pass. " +
         "Snapshots the current unit_price at the time of placing; " +
-        "price changes after this call do not affect the order. " +
-        "Call list_products to confirm SKUs and check stock before calling.",
+        "price changes after this call do not affect the order.",
       inputSchema: z.object({
         customer_name: z
           .string()
@@ -883,8 +875,6 @@ export function registerSales(server: McpServer, pool: Pool, ctx: TenantCtx): vo
         "'I want to place an order', 'open the order form', 'create a new order'. " +
         "Returns available products and customers; the form widget lets the user pick " +
         "items and quantities then submits directly to create_order without going through Claude. " +
-        "Use create_order directly when you already have the exact customer name and all SKUs. " +
-        "For viewing existing orders use list_orders; for sales stats use get_sales_summary. " +
         "Renders an order form widget when the host supports MCP Apps.",
       inputSchema: z.object({}),
       outputSchema: OrderFormContextSchema,

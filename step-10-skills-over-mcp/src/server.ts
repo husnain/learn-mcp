@@ -5,6 +5,7 @@ import { registerSales, registerAuthTools } from "./tools/sales";
 import { registerSchemaTools } from "./tools/schema";
 import { registerCompanyTools } from "./tools/companies";
 import { registerSearchTools } from "./tools/search";
+import { registerPlaybookTools } from "./tools/playbook";
 import { createSkillsExtension } from "./skills/index";
 
 export function createServer(env: Env, ctx: TenantCtx): McpServer {
@@ -29,9 +30,12 @@ export function createServer(env: Env, ctx: TenantCtx): McpServer {
     ctx,
     env.BETTER_AUTH_URL || "",
   );
+  registerPlaybookTools(server, pool, ctx);
 
-  // Attach skills extension last so all tools are registered first.
-  createSkillsExtension().attach(server);
+  // Attach the skills extension after all tools are registered.
+  // Needs pool + ctx so the per-company playbook can be fetched from Neon
+  // using the caller's orgId (from the verified token, never from input).
+  createSkillsExtension(pool, ctx).attach(server);
 
   return server;
 }
