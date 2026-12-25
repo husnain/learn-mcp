@@ -1,0 +1,30 @@
+# Copy this file to .dev.vars and fill in your values for local development.
+# NEVER commit .dev.vars — it is in .gitignore.
+
+# Generate with: openssl rand -base64 32
+BETTER_AUTH_SECRET=
+
+# The Worker's public URL (e.g. http://localhost:8787 for local dev)
+BETTER_AUTH_URL=
+
+# OWNER role Neon connection string for your step-11 dev branch.
+# This is used by the migration runner (test setup) and by the seed script.
+# Use the DIRECT endpoint (no -pooler suffix) — the owner role needs a full
+# connection so it can run DDL and CREATE ROLE in migration 006.
+DATABASE_URL=postgresql://neondb_owner:<password>@<direct-host-step-11>/neondb?sslmode=require&channel_binding=require
+
+# CONNECTOR role Neon connection string for your step-11 dev branch.
+# Used by the Worker via the Hyperdrive binding (dev.connectionString in
+# cloudflare.config.ts) and by the tool test helpers in stateless.test.ts.
+# Use the DIRECT endpoint (no -pooler suffix) — Hyperdrive manages pooling.
+# Format: postgres://stockroom_connector:<password>@<direct-host>/neondb
+HYPERDRIVE_LOCAL_URL=postgresql://stockroom_connector:<password>@<direct-host-step-11>/neondb?sslmode=require&channel_binding=require
+
+# Used by scripts/embed.ts (npm run embed) to call Workers AI from your machine.
+# Generate at https://dash.cloudflare.com/profile/api-tokens — "Workers AI: Run"
+# permission scoped to your account. Named WORKERS_AI_API_TOKEN (not
+# CLOUDFLARE_API_TOKEN) so "cf" does not pick it up for deploys.
+WORKERS_AI_API_TOKEN=
+
+# Your Cloudflare account ID — visible at the top-right of any Workers dashboard page.
+CLOUDFLARE_ACCOUNT_ID=

@@ -1,0 +1,193 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0 }
+
+  /* Light theme tokens */
+  :root {
+    --bg:              #fff;
+    --fg:              #111;
+    --muted:           #6b7280;
+    --border:          #e5e7eb;
+    --header-bg:       #f9fafb;
+    --header-fg:       #374151;
+    --row-hover:       #f9fafb;
+    --btn-bg:          #fff;
+    /* Status badge: each status gets bg + fg pair */
+    --badge-pending-bg:   #fef3c7; --badge-pending-fg:   #92400e;
+    --badge-confirmed-bg: #dbeafe; --badge-confirmed-fg: #1e40af;
+    --badge-shipped-bg:   #dcfce7; --badge-shipped-fg:   #166534;
+    --badge-cancelled-bg: #fee2e2; --badge-cancelled-fg: #991b1b;
+    color-scheme: light;
+  }
+
+  /* Dark theme tokens — toggled by adding .dark to <html> */
+  :root.dark, :root[data-theme="dark"] {
+    --bg:              #1a1a1a;
+    --fg:              #e5e5e5;
+    --muted:           #888;
+    --border:          #2d2d2d;
+    --header-bg:       #252525;
+    --header-fg:       #bbb;
+    --row-hover:       #252525;
+    --btn-bg:          #252525;
+    --badge-pending-bg:   #422006; --badge-pending-fg:   #fde68a;
+    --badge-confirmed-bg: #1e3a5f; --badge-confirmed-fg: #bfdbfe;
+    --badge-shipped-bg:   #14532d; --badge-shipped-fg:   #bbf7d0;
+    --badge-cancelled-bg: #450a0a; --badge-cancelled-fg: #fecaca;
+    color-scheme: dark;
+  }
+
+  html, body { background: var(--bg); color: var(--fg); min-height: 100vh;
+               font: 14px system-ui, sans-serif }
+  #root { padding: 10px 12px }
+
+  /* Table layout */
+  .tbl-wrap { overflow-x: auto }
+  table  { width: 100%; border-collapse: collapse; font-size: 13px }
+  th     { padding: 7px 10px; text-align: left; font-weight: 600; white-space: nowrap;
+           color: var(--header-fg); background: var(--header-bg);
+           border-bottom: 1px solid var(--border) }
+  td     { padding: 7px 10px; border-bottom: 1px solid var(--border) }
+  tr:hover td { background: var(--row-hover) }
+  tr:last-child td { border-bottom: none }
+
+  /* Status badges */
+  .badge { padding: 2px 7px; border-radius: 10px; font-size: 11px; font-weight: 600 }
+  .badge-pending   { background: var(--badge-pending-bg);   color: var(--badge-pending-fg) }
+  .badge-confirmed { background: var(--badge-confirmed-bg); color: var(--badge-confirmed-fg) }
+  .badge-shipped   { background: var(--badge-shipped-bg);   color: var(--badge-shipped-fg) }
+  .badge-cancelled { background: var(--badge-cancelled-bg); color: var(--badge-cancelled-fg) }
+
+  /* Utility */
+  .truncate { max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+  .num      { font-variant-numeric: tabular-nums }
+  .tc       { text-align: center }
+  .muted    { color: var(--muted); white-space: nowrap; font-size: 12px }
+  .header   { display: flex; align-items: baseline; gap: 8px; margin-bottom: 8px }
+  .header strong { font-size: 15px }
+  .empty    { padding: 24px; color: var(--muted) }
+
+  /* Load-more button */
+  .load-more { margin-top: 10px; padding: 6px 14px; border: 1px solid var(--border);
+               border-radius: 6px; background: var(--btn-bg); color: var(--fg);
+               cursor: pointer; font-size: 13px; font-family: inherit }
+  .load-more:disabled { opacity: 0.6; cursor: default }
+</style>
+</head>
+<body>
+<div id="root"><p class="empty">Waiting for order data…</p></div>
+<script type="module">
+/*__EXT_APPS_BUNDLE__*/
+
+const { App } = globalThis.ExtApps;
+const root = document.getElementById("root");
+
+// Accumulated rows across load-more pages
+let allRows = [];
+let nextCursor = null;
+let app = null;
+
+// ── Helpers ──────────────────────────────────────────────────────────────────
+
+function esc(s) {
+  return String(s)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+function fmt(iso) {
+  try {
+    return new Date(iso).toLocaleDateString(undefined, {
+      month: "short", day: "numeric", year: "numeric",
+    });
+  } catch { return String(iso).slice(0, 10); }
+}
+
+function renderTable(rows, cursor) {
+  if (!rows.length) {
+    root.innerHTML = '<p class="empty">No orders found.</p>';
+    return;
+  }
+  root.innerHTML =
+    `<div class="header"><strong>Orders</strong>` +
+    `<span class="muted">${rows.length} shown${cursor ? " · more available" : ""}</span></div>` +
+    '<div class="tbl-wrap"><table><thead><tr>' +
+    '<th>Customer</th><th>Status</th><th class="tc">Items</th><th>Total</th><th>Date</th>' +
+    '</tr></thead><tbody>' +
+    rows.map(o =>
+      '<tr>' +
+      `<td class="truncate" title="${esc(o.customer_name)}">${esc(o.customer_name)}</td>` +
+      `<td><span class="badge badge-${esc(o.status)}">${esc(o.status)}</span></td>` +
+      `<td class="tc">${o.line_count}</td>` +
+      `<td class="num">$${esc(o.total)}</td>` +
+      `<td class="muted">${fmt(o.created_at)}</td>` +
+      '</tr>'
+    ).join("") +
+    '</tbody></table></div>' +
+    (cursor
+      ? '<button class="load-more" id="load-more-btn">Load more</button>'
+      : "");
+
+  if (cursor) {
+    document.getElementById("load-more-btn").addEventListener("click", loadMore);
+  }
+}
+
+async function loadMore() {
+  if (!app || !nextCursor) return;
+  const btn = document.getElementById("load-more-btn");
+  if (btn) { btn.disabled = true; btn.textContent = "Loading…"; }
+  try {
+    // callServerTool: widget → host → MCP server → list_orders (paginated)
+    const res = await app.callServerTool({
+      name: "list_orders",
+      arguments: { cursor: nextCursor, limit: 20 },
+    });
+    let data;
+    try { data = res.structuredContent ?? JSON.parse(res.content[0]?.text ?? "null"); }
+    catch { return; }
+    if (!data?.orders) return;
+    allRows = [...allRows, ...data.orders];
+    nextCursor = data.next_cursor ?? null;
+    renderTable(allRows, nextCursor);
+  } finally {
+    if (btn && btn.isConnected) { btn.disabled = false; btn.textContent = "Load more"; }
+  }
+}
+
+// ── Main ─────────────────────────────────────────────────────────────────────
+
+(async () => {
+  const a = new App({ name: "OrdersTable", version: "1.0" }, {});
+  app = a;
+
+  // Handlers BEFORE connect() — avoids missing one-shot notifications.
+  a.ontoolresult = ({ content, structuredContent }) => {
+    let data;
+    try { data = structuredContent ?? JSON.parse(content[0]?.text ?? "null"); }
+    catch { return; }
+    if (!data?.orders) return;
+    allRows = data.orders;
+    nextCursor = data.next_cursor ?? null;
+    renderTable(allRows, nextCursor);
+  };
+
+  a.onhostcontextchanged = (ctx) => {
+    document.documentElement.classList.toggle("dark", ctx.theme?.colorScheme === "dark");
+  };
+
+  await a.connect();
+  document.documentElement.classList.toggle(
+    "dark",
+    a.getHostContext()?.theme?.colorScheme === "dark",
+  );
+})();
+</script>
+</body>
+</html>

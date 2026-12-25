@@ -1,0 +1,51 @@
+{
+  "name": "learn-mcp-step-11",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build:widgets": "tsx scripts/inline-widgets.ts",
+    "dev": "npm run build:widgets && cf dev",
+    "deploy": "npm run build:widgets && cf deploy",
+    "typecheck": "cf workers types && tsc && tsc -p test",
+    "test": "vitest run",
+    "db:migrate": "tsx scripts/migrate.ts",
+    "db:migrate:all": "tsx scripts/migrate-all.ts",
+    "db:seed": "tsx scripts/seed-my-company.ts",
+    "embed": "tsx scripts/embed.ts",
+    "eval:retrieval": "tsx scripts/eval-retrieval.ts",
+    "seed:users": "tsx scripts/seed-users.ts"
+  },
+  "dependencies": {
+    "@better-auth/cimd": "^1.7.30",
+    "@better-auth/mcp": "^1.7.30",
+    "@better-auth/sso": "^1.7.30",
+    "@modelcontextprotocol/ext-apps": "^2.2.0",
+    "@modelcontextprotocol/server": "2.4.0",
+    "agents": "0.34.1",
+    "better-auth": "^1.7.30",
+    "pg": "^8.13.3",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@cloudflare/vite-plugin": "^2.0.3",
+    "@cloudflare/vitest-plugin": "^1.10.3",
+    "@types/node": "^26.6.11",
+    "@types/pg": "^8.11.14",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "cf": "^1.1.0",
+    "tsx": "^4.19.4",
+    "typescript": "7.0.2",
+    "vitest": "^5.1.2"
+  },
+  "allowScripts": {
+    "esbuild@0.28.2": true,
+    "workerd@1.20261208.1": true,
+    "workerd@1.20261217.1": true,
+    "core-js-pure@3.52.0": true,
+    "fsevents@2.3.3": true
+  }
+}
