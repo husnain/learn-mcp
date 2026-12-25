@@ -2094,6 +2094,31 @@ describe.skipIf(!DB_URL)("write-tool rate limit", () => {
     expect(text).toContain("20"); // limit is mentioned
     expect(text.toLowerCase()).toContain("try again"); // model knows when to retry
   });
+
+  it("enforces the 20-call limit even when all calls arrive simultaneously", async () => {
+    const orgId = testOrg("rl-concurrent");
+    const call = makeMcpHandler("rl-concurrent-user", orgId, "admin");
+
+    // Fire 25 calls at once. The DO is single-threaded: it serialises the
+    // requests internally, so the first 20 it processes succeed and the
+    // remaining 5 are blocked — regardless of arrival order.
+    const results = await Promise.all(
+      Array.from({ length: 25 }, (_, i) =>
+        toolResult(call, 800 + i, "clear_draft", {}),
+      ),
+    );
+
+    const allowed = results.filter((r) => !r.isError);
+    const blocked = results.filter((r) => r.isError === true);
+
+    expect(allowed).toHaveLength(20);
+    expect(blocked).toHaveLength(5);
+    // Every blocked result carries the retry hint so the model knows when to retry.
+    for (const r of blocked) {
+      expect(r.content[0].text.toLowerCase()).toContain("rate limit");
+      expect(r.content[0].text.toLowerCase()).toContain("try again");
+    }
+  });
 });
 
 // ---------------------------------------------------------------------------

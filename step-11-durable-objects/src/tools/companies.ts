@@ -15,6 +15,10 @@ function toolError(text: string) {
   return { isError: true as const, content: [{ type: "text" as const, text }] };
 }
 
+function errorMessage(err: unknown): string {
+  return err instanceof Error ? err.message : String(err);
+}
+
 const SETTINGS_CACHE_TTL = 300; // 5-minute safety-net TTL; also explicitly cleared on write
 
 interface CompanySettings {
@@ -183,51 +187,54 @@ export function registerCompanyTools(
       annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
     },
     async (input) => {
-      const limited = await checkWriteRateLimit(env, ctx);
-      if (limited) return limited;
+      try {
+        const limited = await checkWriteRateLimit(env, ctx);
+        if (limited) return limited;
 
-      if (role !== "admin") {
-        return toolError("Only admins can update company settings.");
+        if (role !== "admin") {
+          return toolError("Only admins can update company settings.");
+        }
+
+        const current = await loadSettings(pool, orgId, kv, settingsCacheKey);
+        const updated: CompanySettings = {
+          currency:          input.currency          ?? current.currency,
+          fiscal_year_start: input.fiscal_year_start ?? current.fiscal_year_start,
+          sales_threshold:
+            input.sales_threshold != null
+              ? String(input.sales_threshold)
+              : current.sales_threshold,
+        };
+
+        await forTenant(pool, orgId, (c) =>
+          c.query(
+            `INSERT INTO company_settings (org_id, currency, fiscal_year_start, sales_threshold, updated_at)
+             VALUES ($1, $2, $3, $4, NOW())
+             ON CONFLICT (org_id) DO UPDATE SET
+               currency          = EXCLUDED.currency,
+               fiscal_year_start = EXCLUDED.fiscal_year_start,
+               sales_threshold   = EXCLUDED.sales_threshold,
+               updated_at        = NOW()`,
+            [orgId, updated.currency, updated.fiscal_year_start, updated.sales_threshold],
+          ),
+        );
+
+        await kv.delete(settingsCacheKey);
+
+        return {
+          content: [
+            {
+              type: "text" as const,
+              text:
+                `Settings updated: currency=${updated.currency}, ` +
+                `fiscal_year_start=${updated.fiscal_year_start}, ` +
+                `sales_threshold=${updated.sales_threshold}`,
+            },
+          ],
+          structuredContent: updated,
+        };
+      } catch (err) {
+        return toolError(`Could not update settings: ${errorMessage(err)}`);
       }
-
-      const current = await loadSettings(pool, orgId, kv, settingsCacheKey);
-      const updated: CompanySettings = {
-        currency:          input.currency          ?? current.currency,
-        fiscal_year_start: input.fiscal_year_start ?? current.fiscal_year_start,
-        sales_threshold:
-          input.sales_threshold != null
-            ? String(input.sales_threshold)
-            : current.sales_threshold,
-      };
-
-      await forTenant(pool, orgId, (c) =>
-        c.query(
-          `INSERT INTO company_settings (org_id, currency, fiscal_year_start, sales_threshold, updated_at)
-           VALUES ($1, $2, $3, $4, NOW())
-           ON CONFLICT (org_id) DO UPDATE SET
-             currency          = EXCLUDED.currency,
-             fiscal_year_start = EXCLUDED.fiscal_year_start,
-             sales_threshold   = EXCLUDED.sales_threshold,
-             updated_at        = NOW()`,
-          [orgId, updated.currency, updated.fiscal_year_start, updated.sales_threshold],
-        ),
-      );
-
-      // Clear cache so the next read fetches fresh values from Neon.
-      await kv.delete(settingsCacheKey);
-
-      return {
-        content: [
-          {
-            type: "text" as const,
-            text:
-              `Settings updated: currency=${updated.currency}, ` +
-              `fiscal_year_start=${updated.fiscal_year_start}, ` +
-              `sales_threshold=${updated.sales_threshold}`,
-          },
-        ],
-        structuredContent: updated,
-      };
     },
   );
 
@@ -253,78 +260,80 @@ export function registerCompanyTools(
       annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
     },
     async (input) => {
-      const limited = await checkWriteRateLimit(env, ctx);
-      if (limited) return limited;
+      try {
+        const limited = await checkWriteRateLimit(env, ctx);
+        if (limited) return limited;
 
-      if (role !== "admin") {
-        return toolError("Only admins can invite new members.");
-      }
+        if (role !== "admin") {
+          return toolError("Only admins can invite new members.");
+        }
 
-      const { email, role: inviteRole } = input;
-      const lowerEmail = email.toLowerCase();
+        const { email, role: inviteRole } = input;
+        const lowerEmail = email.toLowerCase();
 
-      // Reject if the email already has a membership in this org.
-      const existing = await d1
-        .prepare(
-          `SELECT m.id FROM member m
-           JOIN "user" u ON u.id = m.userId
-           WHERE m.organizationId = ? AND LOWER(u.email) = ?
-           LIMIT 1`,
-        )
-        .bind(orgId, lowerEmail)
-        .first<{ id: string }>();
-      if (existing) {
-        return toolError(`${email} is already a member of this company.`);
-      }
+        const existing = await d1
+          .prepare(
+            `SELECT m.id FROM member m
+             JOIN "user" u ON u.id = m.userId
+             WHERE m.organizationId = ? AND LOWER(u.email) = ?
+             LIMIT 1`,
+          )
+          .bind(orgId, lowerEmail)
+          .first<{ id: string }>();
+        if (existing) {
+          return toolError(`${email} is already a member of this company.`);
+        }
 
-      // Reject if a pending invitation already exists.
-      const pending = await d1
-        .prepare(
-          `SELECT id FROM invitation
-           WHERE organizationId = ? AND LOWER(email) = ? AND status = 'pending'
-           LIMIT 1`,
-        )
-        .bind(orgId, lowerEmail)
-        .first<{ id: string }>();
-      if (pending) {
-        return toolError(
-          `A pending invitation for ${email} already exists (ID: ${pending.id}). ` +
-            `Share the accept URL: ${baseUrl}/accept-invitation?id=${pending.id}`,
-        );
-      }
+        const pending = await d1
+          .prepare(
+            `SELECT id FROM invitation
+             WHERE organizationId = ? AND LOWER(email) = ? AND status = 'pending'
+             LIMIT 1`,
+          )
+          .bind(orgId, lowerEmail)
+          .first<{ id: string }>();
+        if (pending) {
+          return toolError(
+            `A pending invitation for ${email} already exists (ID: ${pending.id}). ` +
+              `Share the accept URL: ${baseUrl}/accept-invitation?id=${pending.id}`,
+          );
+        }
 
-      const invitationId = crypto.randomUUID();
-      const now          = new Date().toISOString();
-      const expiresAt    = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
+        const invitationId = crypto.randomUUID();
+        const now          = new Date().toISOString();
+        const expiresAt    = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
 
-      await d1
-        .prepare(
-          `INSERT INTO invitation
-             (id, organizationId, email, role, status, expiresAt, createdAt, inviterId)
-           VALUES (?, ?, ?, ?, 'pending', ?, ?, ?)`,
-        )
-        .bind(invitationId, orgId, lowerEmail, inviteRole, expiresAt, now, userId)
-        .run();
+        await d1
+          .prepare(
+            `INSERT INTO invitation
+               (id, organizationId, email, role, status, expiresAt, createdAt, inviterId)
+             VALUES (?, ?, ?, ?, 'pending', ?, ?, ?)`,
+          )
+          .bind(invitationId, orgId, lowerEmail, inviteRole, expiresAt, now, userId)
+          .run();
 
-      const acceptUrl = `${baseUrl}/accept-invitation?id=${invitationId}`;
-      return {
-        content: [
-          {
-            type: "text" as const,
-            text:
-              `Invitation created for ${email} (role: ${inviteRole}). ` +
-              `Share this URL with them: ${acceptUrl}  ` +
-              `The invitation expires at ${expiresAt}.`,
+        const acceptUrl = `${baseUrl}/accept-invitation?id=${invitationId}`;
+        return {
+          content: [
+            {
+              type: "text" as const,
+              text:
+                `Invitation created for ${email} (role: ${inviteRole}). ` +
+                `Share this URL with them: ${acceptUrl}  ` +
+                `The invitation expires at ${expiresAt}.`,
+            },
+          ],
+          structuredContent: {
+            invitation_id: invitationId,
+            email,
+            role: inviteRole,
+            expires_at: expiresAt,
+            accept_url: acceptUrl,
           },
-        ],
-        structuredContent: {
-          invitation_id: invitationId,
-          email,
-          role: inviteRole,
-          expires_at: expiresAt,
-          accept_url: acceptUrl,
-        },
-      };
+        };
+      } catch (err) {
+        return toolError(`Could not invite member: ${errorMessage(err)}`);
+      }
     },
   );
 
@@ -368,56 +377,59 @@ export function registerCompanyTools(
       annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
     },
     async (input) => {
-      const limited = await checkWriteRateLimit(env, ctx);
-      if (limited) return limited;
+      try {
+        const limited = await checkWriteRateLimit(env, ctx);
+        if (limited) return limited;
 
-      if (role !== "admin") {
-        return toolError("Only admins can configure the identity provider.");
-      }
+        if (role !== "admin") {
+          return toolError("Only admins can configure the identity provider.");
+        }
 
-      // One provider per org.
-      const existing = await d1
-        .prepare("SELECT id, providerId FROM ssoProvider WHERE organizationId = ? LIMIT 1")
-        .bind(orgId)
-        .first<{ id: string; providerId: string }>();
-      if (existing) {
-        return toolError(
-          `An SSO provider (${existing.providerId}) is already linked to this company. ` +
-            "Call unlink_sso_provider first, then register the new one.",
-        );
-      }
+        const existing = await d1
+          .prepare("SELECT id, providerId FROM ssoProvider WHERE organizationId = ? LIMIT 1")
+          .bind(orgId)
+          .first<{ id: string; providerId: string }>();
+        if (existing) {
+          return toolError(
+            `An SSO provider (${existing.providerId}) is already linked to this company. ` +
+              "Call unlink_sso_provider first, then register the new one.",
+          );
+        }
 
-      const providerId  = `${orgId}-oidc`;
-      const now         = Date.now();
-      const oidcConfig  = JSON.stringify({
-        clientId:     input.client_id,
-        clientSecret: input.client_secret,
-      });
+        const providerId = `${orgId}-oidc`;
+        const now        = Date.now();
+        const oidcConfig = JSON.stringify({
+          clientId:     input.client_id,
+          clientSecret: input.client_secret,
+        });
 
-      await d1
-        .prepare(
-          `INSERT INTO ssoProvider
-             (id, issuer, oidcConfig, samlConfig, userId, organizationId, providerId, domain, createdAt, updatedAt)
-           VALUES (?, ?, ?, NULL, NULL, ?, ?, ?, ?, ?)`,
-        )
-        .bind(crypto.randomUUID(), input.issuer, oidcConfig, orgId, providerId, input.domain, now, now)
-        .run();
+        await d1
+          .prepare(
+            `INSERT INTO ssoProvider
+               (id, issuer, oidcConfig, samlConfig, userId, organizationId, providerId, domain, createdAt, updatedAt)
+             VALUES (?, ?, ?, NULL, NULL, ?, ?, ?, ?, ?)`,
+          )
+          .bind(crypto.randomUUID(), input.issuer, oidcConfig, orgId, providerId, input.domain, now, now)
+          .run();
 
-      return {
-        content: [
-          {
-            type: "text" as const,
-            text:
-              `OIDC provider linked. Staff can now sign in using their ${input.domain} email ` +
-              `at the server's /sign-in page. Provider ID: ${providerId}.`,
+        return {
+          content: [
+            {
+              type: "text" as const,
+              text:
+                `OIDC provider linked. Staff can now sign in using their ${input.domain} email ` +
+                `at the server's /sign-in page. Provider ID: ${providerId}.`,
+            },
+          ],
+          structuredContent: {
+            provider_id: providerId,
+            issuer:      input.issuer,
+            domain:      input.domain,
           },
-        ],
-        structuredContent: {
-          provider_id: providerId,
-          issuer:      input.issuer,
-          domain:      input.domain,
-        },
-      };
+        };
+      } catch (err) {
+        return toolError(`Could not link SSO provider: ${errorMessage(err)}`);
+      }
     },
   );
 
@@ -437,41 +449,45 @@ export function registerCompanyTools(
       annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
     },
     async () => {
-      const limited = await checkWriteRateLimit(env, ctx);
-      if (limited) return limited;
+      try {
+        const limited = await checkWriteRateLimit(env, ctx);
+        if (limited) return limited;
 
-      if (role !== "admin") {
-        return toolError("Only admins can remove the identity provider.");
-      }
+        if (role !== "admin") {
+          return toolError("Only admins can remove the identity provider.");
+        }
 
-      const provider = await d1
-        .prepare(
-          "SELECT id, providerId, issuer, domain FROM ssoProvider WHERE organizationId = ? LIMIT 1",
-        )
-        .bind(orgId)
-        .first<{ id: string; providerId: string; issuer: string; domain: string }>();
+        const provider = await d1
+          .prepare(
+            "SELECT id, providerId, issuer, domain FROM ssoProvider WHERE organizationId = ? LIMIT 1",
+          )
+          .bind(orgId)
+          .first<{ id: string; providerId: string; issuer: string; domain: string }>();
 
-      if (!provider) {
-        return toolError("No SSO provider is linked to this company.");
-      }
+        if (!provider) {
+          return toolError("No SSO provider is linked to this company.");
+        }
 
-      await d1.prepare("DELETE FROM ssoProvider WHERE id = ?").bind(provider.id).run();
+        await d1.prepare("DELETE FROM ssoProvider WHERE id = ?").bind(provider.id).run();
 
-      return {
-        content: [
-          {
-            type: "text" as const,
-            text:
-              `SSO provider "${provider.providerId}" (issuer: ${provider.issuer}, domain: ${provider.domain}) ` +
-              `has been unlinked. Existing members keep their access.`,
+        return {
+          content: [
+            {
+              type: "text" as const,
+              text:
+                `SSO provider "${provider.providerId}" (issuer: ${provider.issuer}, domain: ${provider.domain}) ` +
+                `has been unlinked. Existing members keep their access.`,
+            },
+          ],
+          structuredContent: {
+            removed_provider_id: provider.providerId,
+            issuer:              provider.issuer,
+            domain:              provider.domain,
           },
-        ],
-        structuredContent: {
-          removed_provider_id: provider.providerId,
-          issuer:              provider.issuer,
-          domain:              provider.domain,
-        },
-      };
+        };
+      } catch (err) {
+        return toolError(`Could not unlink SSO provider: ${errorMessage(err)}`);
+      }
     },
   );
 
@@ -496,47 +512,51 @@ export function registerCompanyTools(
       annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
     },
     async (input) => {
-      const limited = await checkWriteRateLimit(env, ctx);
-      if (limited) return limited;
+      try {
+        const limited = await checkWriteRateLimit(env, ctx);
+        if (limited) return limited;
 
-      if (role !== "admin") {
-        return toolError("Only admins can remove members.");
+        if (role !== "admin") {
+          return toolError("Only admins can remove members.");
+        }
+
+        const lowerEmail = input.email.toLowerCase();
+
+        const member = await d1
+          .prepare(
+            `SELECT m.id, m.userId, m.role
+             FROM   member m
+             JOIN   "user" u ON u.id = m.userId
+             WHERE  m.organizationId = ? AND LOWER(u.email) = ?
+             LIMIT  1`,
+          )
+          .bind(orgId, lowerEmail)
+          .first<{ id: string; userId: string; role: string }>();
+
+        if (!member) {
+          return toolError(`No member with email ${input.email} found in this company.`);
+        }
+
+        if (member.userId === userId) {
+          return toolError("You cannot remove yourself from the company.");
+        }
+
+        await d1.prepare("DELETE FROM member WHERE id = ?").bind(member.id).run();
+
+        return {
+          content: [
+            {
+              type: "text" as const,
+              text:
+                `${input.email} has been removed from this company. ` +
+                `Their access will end on their next request.`,
+            },
+          ],
+          structuredContent: { removed_email: input.email, removed_role: member.role },
+        };
+      } catch (err) {
+        return toolError(`Could not remove member: ${errorMessage(err)}`);
       }
-
-      const lowerEmail = input.email.toLowerCase();
-
-      const member = await d1
-        .prepare(
-          `SELECT m.id, m.userId, m.role
-           FROM   member m
-           JOIN   "user" u ON u.id = m.userId
-           WHERE  m.organizationId = ? AND LOWER(u.email) = ?
-           LIMIT  1`,
-        )
-        .bind(orgId, lowerEmail)
-        .first<{ id: string; userId: string; role: string }>();
-
-      if (!member) {
-        return toolError(`No member with email ${input.email} found in this company.`);
-      }
-
-      if (member.userId === userId) {
-        return toolError("You cannot remove yourself from the company.");
-      }
-
-      await d1.prepare("DELETE FROM member WHERE id = ?").bind(member.id).run();
-
-      return {
-        content: [
-          {
-            type: "text" as const,
-            text:
-              `${input.email} has been removed from this company. ` +
-              `Their access will end on their next request.`,
-          },
-        ],
-        structuredContent: { removed_email: input.email, removed_role: member.role },
-      };
     },
   );
 }

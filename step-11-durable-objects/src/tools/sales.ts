@@ -732,25 +732,25 @@ export function registerSales(server: McpServer, pool: Pool, ctx: TenantCtx, env
       },
     },
     async ({ customer_name, items }) => {
-      const limited = await checkWriteRateLimit(env, ctx);
-      if (limited) return limited;
-
-      // Pre-flight: catch duplicate SKUs before opening a transaction.
-      const skuCounts = new Map<string, number>();
-      for (const item of items) {
-        skuCounts.set(item.sku, (skuCounts.get(item.sku) ?? 0) + 1);
-      }
-      const duplicates = [...skuCounts.entries()]
-        .filter(([, n]) => n > 1)
-        .map(([sku]) => `"${sku}"`);
-      if (duplicates.length > 0) {
-        return toolError(
-          `Duplicate SKU${duplicates.length === 1 ? "" : "s"} in items: ${duplicates.join(", ")}. ` +
-            `Merge quantities into one line item per SKU and call again.`,
-        );
-      }
-
       try {
+        const limited = await checkWriteRateLimit(env, ctx);
+        if (limited) return limited;
+
+        // Pre-flight: catch duplicate SKUs before opening a transaction.
+        const skuCounts = new Map<string, number>();
+        for (const item of items) {
+          skuCounts.set(item.sku, (skuCounts.get(item.sku) ?? 0) + 1);
+        }
+        const duplicates = [...skuCounts.entries()]
+          .filter(([, n]) => n > 1)
+          .map(([sku]) => `"${sku}"`);
+        if (duplicates.length > 0) {
+          return toolError(
+            `Duplicate SKU${duplicates.length === 1 ? "" : "s"} in items: ${duplicates.join(", ")}. ` +
+              `Merge quantities into one line item per SKU and call again.`,
+          );
+        }
+
         return await forTenant(pool, orgId, async (client) => {
           // 1. Look up the customer by exact name within this org.
           const { rows: custRows } = await client.query<{ id: string }>(

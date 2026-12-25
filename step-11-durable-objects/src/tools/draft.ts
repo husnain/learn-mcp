@@ -113,10 +113,10 @@ export function registerDraftTools(
       },
     },
     async ({ sku, quantity, note }) => {
-      const limited = await checkWriteRateLimit(env, ctx);
-      if (limited) return limited;
-
       try {
+        const limited = await checkWriteRateLimit(env, ctx);
+        if (limited) return limited;
+
         // Validate the SKU and get the stable product ID from Neon.
         const product = await forTenant(pool, orgId, async (client) => {
           const { rows } = await client.query<{ id: string; name: string }>(
@@ -294,10 +294,10 @@ export function registerDraftTools(
       },
     },
     async () => {
-      const limited = await checkWriteRateLimit(env, ctx);
-      if (limited) return limited;
-
       try {
+        const limited = await checkWriteRateLimit(env, ctx);
+        if (limited) return limited;
+
         const stub = getUserState(env, ctx);
         await stub.clearDraft();
         return {
@@ -344,10 +344,9 @@ export function registerDraftTools(
       },
     },
     async ({ customer_name }) => {
-      const limited = await checkWriteRateLimit(env, ctx);
-      if (limited) return limited;
-
       try {
+        const limited = await checkWriteRateLimit(env, ctx);
+        if (limited) return limited;
         const stub = getUserState(env, ctx);
         const draftItems = await stub.getDraft();
 
