@@ -1,0 +1,89 @@
+[
+  {
+    "type": "policy",
+    "company": "brightline",
+    "query": "Do I need manager approval to offer a 12% discount?",
+    "expected": { "document_id": "discounts", "line": 1 }
+  },
+  {
+    "type": "policy",
+    "company": "brightline",
+    "query": "What is the maximum discount a brand-new customer can receive?",
+    "expected": { "document_id": "discounts", "line": 2 }
+  },
+  {
+    "type": "policy",
+    "company": "brightline",
+    "query": "Can I apply a clearance discount on top of a promotional price?",
+    "expected": { "document_id": "discounts", "line": 3 }
+  },
+  {
+    "type": "policy",
+    "company": "brightline",
+    "query": "A customer received their order 25 days ago and wants to return it. Are they within the return window?",
+    "expected": { "document_id": "returns", "line": 1 }
+  },
+  {
+    "type": "policy",
+    "company": "brightline",
+    "query": "How many on-time payments must a new account make before getting credit terms?",
+    "expected": { "document_id": "credit_terms", "line": 2 }
+  },
+  {
+    "type": "policy",
+    "company": "brightline",
+    "query": "What is our policy on warranty replacements for defective tools?",
+    "expected": { "abstain": true }
+  },
+  {
+    "type": "policy",
+    "company": "cedar-ridge",
+    "query": "Does giving a 9% discount require written manager approval?",
+    "expected": { "document_id": "discounts", "line": 1 }
+  },
+  {
+    "type": "policy",
+    "company": "cedar-ridge",
+    "query": "What is the discount limit for a first-time buyer?",
+    "expected": { "document_id": "discounts", "line": 2 }
+  },
+  {
+    "type": "policy",
+    "company": "cedar-ridge",
+    "query": "Can a customer return a product that has already been opened?",
+    "expected": { "document_id": "returns", "line": 2 }
+  },
+  {
+    "type": "policy",
+    "company": "cedar-ridge",
+    "query": "A customer received their delivery 10 days ago. Can they still get a full refund?",
+    "expected": { "document_id": "returns", "line": 1 }
+  },
+  {
+    "type": "policy",
+    "company": "cedar-ridge",
+    "query": "After how many days overdue does an account get placed on hold?",
+    "expected": { "document_id": "credit_terms", "line": 3 }
+  },
+  {
+    "type": "policy",
+    "company": "cedar-ridge",
+    "query": "Do we have an international shipping surcharge policy?",
+    "expected": { "abstain": true }
+  },
+  {
+    "type": "product",
+    "query": "power-drill-18v",
+    "expected": { "sku": "power-drill-18v" }
+  },
+  {
+    "type": "product",
+    "query": "16oz-claw-hammer",
+    "expected": { "sku": "16oz-claw-hammer" }
+  },
+  {
+    "type": "product",
+    "query": "cable-ties-100-pack",
+    "expected": { "sku": "cable-ties-100-pack" }
+  }
+]
