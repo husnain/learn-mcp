@@ -144,13 +144,15 @@ Plan about 25 to 31 hours, over at least two weeks. Short of time? See [what to 
 
 **1. Finish the work.** Step 22: instruction 5 (answer and score the practice questions: the practice-questions skill has written each step's `Practice:` line), instruction 6 (the practice the guide asks for), instruction 9 (your starting point), tag `step-22-done` and push. Step 23: all of step 23: the revision plan, the fault drills, the Domain 3 drills, one guide gap built, your own questions and the pace drill, tag `step-23-done` and push. Step 24: all of step 24: your exam-day plan, the sittings until the gate is met, Mock A and Mock B at least three days apart, in the practice-questions skill's timed mode or on paper (Mock B supervised if your instructor runs a sitting), and the booking decision, tag `step-24-done` and push.
 
-**2. Practice questions,** in the **chat tab** of Claude Desktop with the practice-questions skill. Each is shown one at a time; answer it on your own first, then Claude tells you if you were right, explains why, and answers your questions. At the end it gives you each step's `Practice:` line for its `NOTES.md`, which step 22's scorer reads.
+**2. Practice questions,** on their own pages: [step 22](https://panaversity.github.io/learn-mcp/practice/step-22.html), [step 23](https://panaversity.github.io/learn-mcp/practice/step-23.html) and [step 24](https://panaversity.github.io/learn-mcp/practice/step-24.html). Answer each one on your own first, then read the answer and the reasons. At the end, copy the `Practice:` line into the step's `NOTES.md`.
+
+Or answer them in the **chat tab** of Claude Desktop with the practice-questions skill, when you want to ask about an answer. Each is shown one at a time; answer it on your own first, then Claude tells you if you were right, explains why, and answers your questions. At the end it gives you each step's `Practice:` line for its `NOTES.md`, which step 22's scorer reads.
 
 ```text
 Practice questions for class 15.
 ```
 
-**Mock A and Mock B** (step 24, instruction 6), each in one sitting of 120 minutes, Mock B at least three days after Mock A. Start each in a new chat with the practice-questions skill: it shows one question at a time, records your answer and gives no verdict and no help until you finish, then marks the sitting and goes through what you missed. Save the answers file it gives you as `step-24-timed-practice/work/mock/my-answers.md` (Mock B: `work/mock-b/`), where your scorer reads it. Or sit it on paper, with every AI app closed. Never paste a mock question into a chat yourself.
+**Mock A and Mock B** (step 24, instruction 6), each in one sitting of 120 minutes, Mock B at least three days after Mock A. Sit each on its own page ([Mock A](https://panaversity.github.io/learn-mcp/practice/mock-a.html), [Mock B](https://panaversity.github.io/learn-mcp/practice/mock-b.html)), with every AI app closed: it runs the clock, shows no answers until you finish, and gives you the lines for your answers file. Or start each in a new chat with the practice-questions skill: it shows one question at a time, records your answer and gives no verdict and no help until you finish, then marks the sitting and goes through what you missed. Save the answers file it gives you as `step-24-timed-practice/work/mock/my-answers.md` (Mock B: `work/mock-b/`), where your scorer reads it. Or sit it on paper, with every AI app closed. Never paste a mock question into a chat yourself.
 
 ```text
 Mock A
